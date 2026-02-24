@@ -1,18 +1,79 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
-    <title>Truc Stile</title>
-    <script>
-        function statusMessage(msg) {
-            var statusDiv = document.getElementById('status');
-            if (statusDiv) {
-                statusDiv.innerText = msg;
-            }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Texte en Image</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background-color: #f5f5f5;
         }
-    </script>
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+            font-size: 16px;
+        }
+        button {
+            background-color: #007bff;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #canvas {
+            margin-top: 20px;
+            border: 1px solid #ccc;
+            background-color: white;
+        }
+    </style>
 </head>
 <body>
-    <div id="status"></div>
-    <button onclick="statusMessage('Button clicked!')">Click Me</button>
+    <h1>Convertir du texte en image</h1>
+    <textarea id="textInput" placeholder="Entrez votre texte ici..."></textarea>
+    <button onclick="convertToImage()">Générer l'image</button>
+    <button onclick="downloadImage()">Télécharger</button>
+    <canvas id="canvas"></canvas>
+
+    <script>
+        function convertToImage() {
+            const text = document.getElementById('textInput').value;
+            const canvas = document.getElementById('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            canvas.width = 800;
+            canvas.height = 400;
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = 'black';
+            ctx.font = '20px Arial';
+            ctx.wordWrap = true;
+            
+            const lines = text.split('\n');
+            let y = 40;
+            lines.forEach(line => {
+                ctx.fillText(line, 20, y);
+                y += 30;
+            });
+        }
+        
+        function downloadImage() {
+            const canvas = document.getElementById('canvas');
+            const link = document.createElement('a');
+            link.href = canvas.toDataURL();
+            link.download = 'texte-image.png';
+            link.click();
+        }
+    </script>
 </body>
 </html>
