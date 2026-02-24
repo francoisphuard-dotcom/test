@@ -6,10 +6,14 @@
     <title>Transmission Audio de Texte</title>
     <style>
         body { font-family: Arial; max-width: 600px; margin: 50px auto; padding: 20px; }
-        input, textarea { width: 100%; padding: 10px; margin: 10px 0; }
-        button { padding: 10px 20px; background: #007bff; color: white; border: none; cursor: pointer; }
+        input, textarea { width: 100%; padding: 10px; margin: 10px 0; box-sizing: border-box; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; cursor: pointer; margin: 5px 5px 5px 0; }
         button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
         #received { background: #f0f0f0; padding: 10px; margin-top: 20px; }
+        .status { margin-top: 10px; padding: 10px; background: #e8f4f8; border-left: 4px solid #007bff; }
+        .status.error { background: #ffe8e8; border-left-color: #ff0000; }
+        .status.success { background: #e8ffe8; border-left-color: #00aa00; }
     </style>
 </head>
 <body>
@@ -18,42 +22,63 @@
     <div>
         <h2>Envoyer</h2>
         <textarea id="textToSend" placeholder="Entrez le texte à envoyer"></textarea>
-        <button onclick="sendText()">Envoyer par Son</button>
+        <button onclick="sendText()" id="sendBtn">Envoyer par Son</button>
+        <div id="sendStatus" class="status" style="display:none;"></div>
     </div>
 
     <div>
         <h2>Recevoir</h2>
-        <button onclick="startListening()">Commencer à Écouter</button>
-        <button onclick="stopListening()">Arrêter</button>
+        <button onclick="startListening()" id="listenBtn">Commencer à Écouter</button>
+        <button onclick="stopListening()" id="stopBtn" disabled>Arrêter</button>
         <div id="received">
             <p><strong>Texte reçu:</strong></p>
             <p id="receivedText">-</p>
         </div>
+        <div id="listenStatus" class="status" style="display:none;"></div>
     </div>
 
     <script>
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        const FREQUENCY = 2000; // Hz
-        const DURATION = 100; // ms
+        let audioContext;
+        function initAudioContext() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        const FREQUENCY_HIGH = 2000;
+        const FREQUENCY_LOW = 1000;
+        const DURATION = 100;
+        const SILENCE = 50;
 
         function sendText() {
+            initAudioContext();
             const text = document.getElementById('textToSend').value;
-            if (!text) return;
+            if (!text) {
+                showStatus('sendStatus', 'Veuillez entrer du texte', 'error');
+                return;
+            }
+            
+            document.getElementById('sendBtn').disabled = true;
+            showStatus('sendStatus', 'Envoi en cours...', '');
             
             const binary = text.split('').map(char => 
                 char.charCodeAt(0).toString(2).padStart(8, '0')
             ).join('');
             
-            playBinary(binary, 0);
+            playBinary(binary, 0, text);
         }
 
-        function playBinary(binary, index) {
-            if (index >= binary.length) return;
+        function playBinary(binary, index, originalText) {
+            if (index >= binary.length) {
+                document.getElementById('sendBtn').disabled = false;
+                showStatus('sendStatus', `✓ Texte envoyé: "${originalText}"`, 'success');
+                return;
+            }
             
-            const freq = binary[index] === '1' ? FREQUENCY : FREQUENCY / 2;
+            const freq = binary[index] === '1' ? FREQUENCY_HIGH : FREQUENCY_LOW;
             playTone(freq, DURATION);
             
-            setTimeout(() => playBinary(binary, index + 1), DURATION + 50);
+            setTimeout(() => playBinary(binary, index + 1, originalText), DURATION + SILENCE);
         }
 
         function playTone(frequency, duration) {
@@ -73,21 +98,133 @@
         }
 
         let isListening = false;
+        let mediaStream = null;
+        let analyser = null;
+        let detectedBinary = '';
+        let lastFrequency = null;
+        let silenceCounter = 0;
+        const SILENCE_THRESHOLD = 3;
 
         function startListening() {
+            initAudioContext();
             isListening = true;
+            detectedBinary = '';
+            document.getElementById('receivedText').textContent = '-';
+            document.getElementById('listenBtn').disabled = true;
+            document.getElementById('stopBtn').disabled = false;
+            showStatus('listenStatus', 'Écoute en cours... Parlez ou envoyez du son', '');
+            
             navigator.mediaDevices.getUserMedia({ audio: true })
-                .then(stream => analyzeAudio(stream))
-                .catch(e => alert('Erreur: ' + e.message));
+                .then(stream => {
+                    mediaStream = stream;
+                    analyzeAudio(stream);
+                })
+                .catch(e => {
+                    document.getElementById('listenBtn').disabled = false;
+                    document.getElementById('stopBtn').disabled = true;
+                    showStatus('listenStatus', 'Erreur: ' + e.message, 'error');
+                });
         }
 
         function stopListening() {
             isListening = false;
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            }
+            document.getElementById('listenBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            
+            if (detectedBinary.length > 0) {
+                decodeMessage(detectedBinary);
+            } else {
+                showStatus('listenStatus', 'Arrêt - Aucun signal détecté', 'error');
+            }
         }
 
         function analyzeAudio(stream) {
-            // Implémentation simplifiée de détection de fréquence
-            alert('Détection de fréquence: À implémenter avec Web Audio API');
+            const source = audioContext.createMediaStreamSource(stream);
+            analyser = audioContext.createAnalyser();
+            analyser.fftSize = 2048;
+            source.connect(analyser);
+            
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            
+            function detectFrequency() {
+                if (!isListening) return;
+                
+                analyser.getByteFrequencyData(dataArray);
+                
+                let maxValue = 0;
+                let maxIndex = 0;
+                
+                for (let i = 0; i < bufferLength; i++) {
+                    if (dataArray[i] > maxValue) {
+                        maxValue = dataArray[i];
+                        maxIndex = i;
+                    }
+                }
+                
+                const nyquist = audioContext.sampleRate / 2;
+                const detectedFreq = (maxIndex * nyquist) / bufferLength;
+                
+                const soundThreshold = 30;
+                
+                if (maxValue > soundThreshold) {
+                    const midFrequency = (FREQUENCY_HIGH + FREQUENCY_LOW) / 2;
+                    const bit = detectedFreq > midFrequency ? '1' : '0';
+                    
+                    if (bit !== lastFrequency) {
+                        lastFrequency = bit;
+                        silenceCounter = 0;
+                    }
+                    silenceCounter++;
+                    
+                    if (silenceCounter > 2) {
+                        detectedBinary += bit;
+                        lastFrequency = null;
+                        silenceCounter = 0;
+                    }
+                } else {
+                    silenceCounter++;
+                    if (silenceCounter > SILENCE_THRESHOLD) {
+                        lastFrequency = null;
+                    }
+                }
+                
+                requestAnimationFrame(detectFrequency);
+            }
+            
+            detectFrequency();
+        }
+
+        function decodeMessage(binary) {
+            try {
+                let message = '';
+                for (let i = 0; i < binary.length; i += 8) {
+                    const byte = binary.substring(i, i + 8);
+                    if (byte.length === 8) {
+                        const charCode = parseInt(byte, 2);
+                        message += String.fromCharCode(charCode);
+                    }
+                }
+                
+                if (message.length > 0) {
+                    document.getElementById('receivedText').textContent = message;
+                    showStatus('listenStatus', `✓ Message reçu: "${message}"`, 'success');
+                } else {
+                    showStatus('listenStatus', 'Impossible de décoder le message', 'error');
+                }
+            } catch (e) {
+                showStatus('listenStatus', 'Erreur de décodage: ' + e.message, 'error');
+            }
+        }
+
+        function showStatus(elementId, message, type) {
+            const element = document.getElementById(elementId);
+            element.textContent = message;
+            element.className = 'status ' + type;
+            element.style.display = 'block';
         }
     </script>
 </body>
