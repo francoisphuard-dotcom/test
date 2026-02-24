@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transmission Audio de Texte</title>
+    <style>
+        body { font-family: Arial; max-width: 600px; margin: 50px auto; padding: 20px; }
+        input, textarea { width: 100%; padding: 10px; margin: 10px 0; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; cursor: pointer; }
+        button:hover { background: #0056b3; }
+        #received { background: #f0f0f0; padding: 10px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+    <h1>Transmission de Texte par Son</h1>
+    
+    <div>
+        <h2>Envoyer</h2>
+        <textarea id="textToSend" placeholder="Entrez le texte à envoyer"></textarea>
+        <button onclick="sendText()">Envoyer par Son</button>
+    </div>
+
+    <div>
+        <h2>Recevoir</h2>
+        <button onclick="startListening()">Commencer à Écouter</button>
+        <button onclick="stopListening()">Arrêter</button>
+        <div id="received">
+            <p><strong>Texte reçu:</strong></p>
+            <p id="receivedText">-</p>
+        </div>
+    </div>
+
+    <script>
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const FREQUENCY = 2000; // Hz
+        const DURATION = 100; // ms
+
+        function sendText() {
+            const text = document.getElementById('textToSend').value;
+            if (!text) return;
+            
+            const binary = text.split('').map(char => 
+                char.charCodeAt(0).toString(2).padStart(8, '0')
+            ).join('');
+            
+            playBinary(binary, 0);
+        }
+
+        function playBinary(binary, index) {
+            if (index >= binary.length) return;
+            
+            const freq = binary[index] === '1' ? FREQUENCY : FREQUENCY / 2;
+            playTone(freq, DURATION);
+            
+            setTimeout(() => playBinary(binary, index + 1), DURATION + 50);
+        }
+
+        function playTone(frequency, duration) {
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+            oscillator.frequency.value = frequency;
+            oscillator.type = 'sine';
+            
+            gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration / 1000);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + duration / 1000);
+        }
+
+        let isListening = false;
+
+        function startListening() {
+            isListening = true;
+            navigator.mediaDevices.getUserMedia({ audio: true })
+                .then(stream => analyzeAudio(stream))
+                .catch(e => alert('Erreur: ' + e.message));
+        }
+
+        function stopListening() {
+            isListening = false;
+        }
+
+        function analyzeAudio(stream) {
+            // Implémentation simplifiée de détection de fréquence
+            alert('Détection de fréquence: À implémenter avec Web Audio API');
+        }
+    </script>
+</body>
+</html>
